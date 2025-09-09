@@ -1,0 +1,87 @@
+# Environment files
+.env
+*.env
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+env/
+venv/
+ENV/
+env.bak/
+venv.bak/
+.venv/
+
+# Node.js
+node_modules/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+.npm
+.yarn-integrity
+
+# Media files
+media/downloads/*
+media/streams/*
+!media/downloads/.gitkeep
+!media/streams/.gitkeep
+
+# Database
+*.db
+*.sqlite3
+
+# Logs
+logs/
+*.log
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# OS
+.DS_Store
+.DS_Store?
+._*
+.Spotlight-V100
+.Trashes
+ehthumbs.db
+Thumbs.db
+
+# Docker
+.dockerignore
+
+# Build outputs
+build/
+dist/
+*.egg-info/
+
+# Testing
+.coverage
+.pytest_cache/
+.tox/
+
+# Alembic
+alembic/versions/*.py
+!alembic/versions/__init__.py
+
+# Secrets and sensitive files
+.secrets
+*.pem
+*.key
+.env.local
+.env.production
+
+# Runtime media content
+media/branding/thumbs/
+media/tmp/
+
+# FFmpeg temp files
+*.mp4.part
+*.tmp
+
