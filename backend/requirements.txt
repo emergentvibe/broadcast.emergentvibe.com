@@ -6,7 +6,7 @@ alembic==1.12.1
 pydantic==2.5.0
 pydantic-settings==2.1.0
 python-multipart==0.0.6
-yt-dlp==2023.11.16
+yt-dlp>=2024.12.13
 redis==5.0.1
 asyncpg==0.29.0
 python-jose[cryptography]==3.3.0

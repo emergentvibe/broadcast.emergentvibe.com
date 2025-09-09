@@ -4,6 +4,7 @@ from .play_history import PlayHistory
 from .schedule import DaySchedule, ScheduleSlot, SheetSource
 from .state import PlayoutState
 from .channel import Channel
+from .broadcast import Broadcast, BroadcastPlaylist
 
 __all__ = [
     "User",
@@ -14,5 +15,7 @@ __all__ = [
     "SheetSource",
     "PlayoutState",
     "Channel",
+    "Broadcast",
+    "BroadcastPlaylist",
 ]
 

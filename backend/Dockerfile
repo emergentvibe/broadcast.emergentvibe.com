@@ -6,7 +6,10 @@ RUN apt-get update \
        ffmpeg \
        build-essential \
        curl \
-    && rm -rf /var/lib/apt/lists/*
+       ca-certificates \
+    && apt-get clean \
+    && rm -rf /var/lib/apt/lists/* \
+    && update-ca-certificates
 
 WORKDIR /app
 

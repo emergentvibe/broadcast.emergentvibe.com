@@ -135,8 +135,8 @@ class ChannelPollerService:
             
         # Create track record
         track = Track(
-            title=item.get('title', 'Unknown Title'),
-            artist=item.get('uploader', 'Unknown Artist'),
+            title=item.get('title') or 'Unknown Title',
+            artist=item.get('uploader') or 'Unknown Artist',
             duration=item.get('duration', 0),
             file_path="",  # Will be set after download
             original_url=item['url'],

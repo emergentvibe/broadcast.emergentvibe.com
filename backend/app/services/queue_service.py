@@ -9,6 +9,7 @@ from sqlalchemy.orm import selectinload
 
 from ..models.track import Track
 from ..models.play_history import PlayHistory
+from ..models.broadcast import Broadcast, BroadcastPlaylist
 from ..core.database import AsyncSessionLocal
 
 
@@ -17,12 +18,31 @@ class QueueService:
         self.current_queue: List[Track] = []
         self.current_track: Optional[Track] = None
         self.queue_size = 20
-        # UTC video hours
-        self.video_hours_utc = {8, 13, 20}
+        self.current_broadcast: Optional[Broadcast] = None
+        self.broadcast_playlist: List[Track] = []
+        self.broadcast_index: int = 0
 
-    def _is_video_hour_utc(self, now: Optional[datetime] = None) -> bool:
-        current = now or datetime.now(timezone.utc)
-        return current.hour in self.video_hours_utc
+    async def get_active_broadcast(self, now: Optional[datetime] = None) -> Optional[Broadcast]:
+        """Check if there's an active scheduled broadcast right now"""
+        current_time = now or datetime.now(timezone.utc)
+        
+        async with AsyncSessionLocal() as session:
+            # Find broadcasts that should be active now
+            stmt = (
+                select(Broadcast)
+                .where(
+                    and_(
+                        Broadcast.is_active == True,
+                        Broadcast.start_time <= current_time,
+                        # Broadcast end time = start_time + duration minutes (PostgreSQL syntax)
+                        Broadcast.start_time + func.make_interval(0, 0, 0, 0, 0, Broadcast.duration) >= current_time
+                    )
+                )
+                .order_by(Broadcast.start_time.desc())
+                .limit(1)
+            )
+            result = await session.execute(stmt)
+            return result.scalar_one_or_none()
     
     def calculate_track_weight(self, track: Track) -> float:
         """Calculate weight for fair rotation algorithm"""
@@ -46,11 +66,10 @@ class QueueService:
         
         return base_weight * time_factor * user_factor
     
-    async def get_available_tracks(self, exclude_recent_hours: int = 1) -> List[Track]:
-        """Get tracks that are eligible for queueing"""
+    async def get_auto_rotation_tracks(self, exclude_recent_hours: int = 1) -> List[Track]:
+        """Get tracks eligible for auto-rotation (Music & Adverts only)"""
         async with AsyncSessionLocal() as session:
             cutoff_time = datetime.utcnow() - timedelta(hours=exclude_recent_hours)
-            is_video_hour = self._is_video_hour_utc()
 
             def filter_existing(tracks: List[Track]) -> List[Track]:
                 allowed: List[Track] = []
@@ -68,17 +87,12 @@ class QueueService:
                         allowed.append(t)
                 return allowed
 
-            # First pass: exclude recently played
+            # Auto-rotation: Music & Adverts only
             base_filters = [
                 or_(Track.last_played.is_(None), Track.last_played < cutoff_time),
                 Track.in_rotation.is_(True),
+                or_(Track.content_type == "Music", Track.content_type == "Advert")
             ]
-            if is_video_hour:
-                # Only non-music video content during video hours
-                base_filters.append(and_(Track.has_video.is_(True), Track.is_music.is_(False)))
-            else:
-                # Music-only hours
-                base_filters.append(Track.is_music.is_(True))
 
             stmt_recent = (
                 select(Track)
@@ -92,12 +106,11 @@ class QueueService:
             if recent_tracks:
                 return list(recent_tracks)
 
-            # Fallback: allow any track that exists on disk
-            all_filters = [Track.in_rotation.is_(True)]
-            if is_video_hour:
-                all_filters.append(and_(Track.has_video.is_(True), Track.is_music.is_(False)))
-            else:
-                all_filters.append(Track.is_music.is_(True))
+            # Fallback: allow any Music/Advert track
+            all_filters = [
+                Track.in_rotation.is_(True),
+                or_(Track.content_type == "Music", Track.content_type == "Advert")
+            ]
 
             stmt_all = (
                 select(Track)
@@ -125,17 +138,17 @@ class QueueService:
         return selected_track
     
     async def generate_queue(self, size: Optional[int] = None) -> List[Track]:
-        """Generate a new queue of tracks"""
+        """Generate a new auto-rotation queue (Music & Adverts only)"""
         if size is None:
             size = self.queue_size
         
         queue = []
-        available_tracks = await self.get_available_tracks()
+        available_tracks = await self.get_auto_rotation_tracks()
         
         for _ in range(size):
             if not available_tracks:
                 # If we've exhausted available tracks (e.g., all recently played), fallback to all
-                available_tracks = await self.get_available_tracks(exclude_recent_hours=0)
+                available_tracks = await self.get_auto_rotation_tracks(exclude_recent_hours=0)
                 if not available_tracks:
                     break
                 
@@ -152,7 +165,29 @@ class QueueService:
         self.current_queue = await self.generate_queue()
     
     async def get_next_track(self) -> Optional[Track]:
-        """Get the next track to play"""
+        """Get the next track to play - handles both broadcasts and auto-rotation"""
+        
+        # Check if there's an active broadcast
+        active_broadcast = await self.get_active_broadcast()
+        
+        if active_broadcast:
+            # If we switched to a new broadcast, load its playlist
+            if not self.current_broadcast or self.current_broadcast.id != active_broadcast.id:
+                await self.load_broadcast_playlist(active_broadcast)
+            
+            # Get next track from broadcast playlist
+            if self.broadcast_index < len(self.broadcast_playlist):
+                track = self.broadcast_playlist[self.broadcast_index]
+                self.broadcast_index += 1
+                return track
+            else:
+                # Broadcast playlist finished, clear current broadcast
+                self.current_broadcast = None
+                self.broadcast_playlist = []
+                self.broadcast_index = 0
+        
+        # No active broadcast - use auto-rotation
+        self.current_broadcast = None
         if not self.current_queue:
             await self.update_current_queue()
         
@@ -160,12 +195,29 @@ class QueueService:
             return self.current_queue.pop(0)
 
         # Hard fallback: allow immediate repeats by refilling from all tracks
-        available_tracks = await self.get_available_tracks(exclude_recent_hours=0)
+        available_tracks = await self.get_auto_rotation_tracks(exclude_recent_hours=0)
         if available_tracks:
             self.current_queue = list(available_tracks[: self.queue_size])
             return self.current_queue.pop(0) if self.current_queue else None
         
         return None
+
+    async def load_broadcast_playlist(self, broadcast: Broadcast) -> None:
+        """Load the playlist for a scheduled broadcast"""
+        self.current_broadcast = broadcast
+        self.broadcast_index = 0
+        
+        async with AsyncSessionLocal() as session:
+            stmt = (
+                select(BroadcastPlaylist)
+                .where(BroadcastPlaylist.broadcast_id == broadcast.id)
+                .options(selectinload(BroadcastPlaylist.track))
+                .order_by(BroadcastPlaylist.order)
+            )
+            result = await session.execute(stmt)
+            playlist_items = result.scalars().all()
+            
+            self.broadcast_playlist = [item.track for item in playlist_items if item.track]
     
     async def mark_track_played(self, track: Track) -> None:
         """Mark a track as played and update statistics"""

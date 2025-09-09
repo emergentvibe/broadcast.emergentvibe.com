@@ -109,15 +109,34 @@ async def list_channels(
             detail="Only admin can list all channels"
         )
     
-    stmt = select(Channel).order_by(Channel.created_at.desc())
+    from sqlalchemy.orm import selectinload
+    stmt = select(Channel).options(selectinload(Channel.subscriber)).order_by(Channel.created_at.desc())
     result = await db.execute(stmt)
     channels = result.scalars().all()
     
-    # Add subscriber usernames
+    # Create response objects with proper subscriber usernames
+    response_channels = []
     for channel in channels:
-        channel.subscriber_username = current_user.username
+        # Get the actual subscriber
+        user_stmt = select(User).where(User.id == channel.subscribed_by)
+        user_result = await db.execute(user_stmt)
+        subscriber = user_result.scalar_one()
+        
+        response_channels.append(ChannelResponse(
+            id=channel.id,
+            name=channel.name,
+            platform=channel.platform,
+            channel_url=channel.channel_url,
+            channel_id=channel.channel_id,
+            is_active=channel.is_active,
+            last_checked=channel.last_checked.isoformat() if channel.last_checked else None,
+            last_error=channel.last_error or "",
+            subscribed_by=channel.subscribed_by,
+            subscriber_username=subscriber.username,
+            created_at=channel.created_at.isoformat()
+        ))
     
-    return channels
+    return response_channels
 
 
 @router.get("/my", response_model=List[ChannelResponse])
@@ -131,11 +150,24 @@ async def list_my_channels(
     result = await db.execute(stmt)
     channels = result.scalars().all()
     
-    # Add subscriber usernames
+    # Create response objects
+    response_channels = []
     for channel in channels:
-        channel.subscriber_username = current_user.username
+        response_channels.append(ChannelResponse(
+            id=channel.id,
+            name=channel.name,
+            platform=channel.platform,
+            channel_url=channel.channel_url,
+            channel_id=channel.channel_id,
+            is_active=channel.is_active,
+            last_checked=channel.last_checked.isoformat() if channel.last_checked else None,
+            last_error=channel.last_error or "",
+            subscribed_by=channel.subscribed_by,
+            subscriber_username=current_user.username,
+            created_at=channel.created_at.isoformat()
+        ))
     
-    return channels
+    return response_channels
 
 
 @router.patch("/{channel_id}/toggle", response_model=ChannelResponse)

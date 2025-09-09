@@ -11,6 +11,7 @@ from .api.routes import users as users_routes
 from .api.routes import tracks as tracks_routes
 from .api.routes import stream as stream_routes
 from .api.routes import channels as channels_routes
+from .api.routes import broadcasts as broadcasts_routes
 from .services.channel_poller_service import channel_poller_service
 
 
@@ -36,6 +37,7 @@ app.include_router(users_routes.router, prefix=f"{settings.api_v1_prefix}/users"
 app.include_router(tracks_routes.router, prefix=f"{settings.api_v1_prefix}/tracks", tags=["tracks"]) 
 app.include_router(stream_routes.router, prefix=f"{settings.api_v1_prefix}/stream", tags=["stream"]) 
 app.include_router(channels_routes.router, prefix=f"{settings.api_v1_prefix}/channels", tags=["channels"]) 
+app.include_router(broadcasts_routes.router, prefix=f"{settings.api_v1_prefix}/broadcasts", tags=["broadcasts"]) 
 
 
 # Static HLS stream files

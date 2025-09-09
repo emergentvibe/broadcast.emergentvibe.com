@@ -43,14 +43,21 @@ async def init_db():
             )
         except Exception:
             pass
-        # Add new classification flags (safe migrations)
-        for ddl in [
-            "ALTER TABLE tracks ADD COLUMN IF NOT EXISTS is_music BOOLEAN NOT NULL DEFAULT TRUE;",
-            "ALTER TABLE tracks ADD COLUMN IF NOT EXISTS is_speech BOOLEAN NOT NULL DEFAULT FALSE;",
-            "ALTER TABLE tracks ADD COLUMN IF NOT EXISTS is_advert BOOLEAN NOT NULL DEFAULT FALSE;",
+        # Clean up old track columns and add simplified broadcast system
+        cleanup_ddl = [
+            # Remove old complex flags if they exist
+            "ALTER TABLE tracks DROP COLUMN IF EXISTS is_music;",
+            "ALTER TABLE tracks DROP COLUMN IF EXISTS is_speech;", 
+            "ALTER TABLE tracks DROP COLUMN IF EXISTS is_advert;",
+            "ALTER TABLE tracks DROP COLUMN IF EXISTS audio_only;",
+            "ALTER TABLE tracks DROP COLUMN IF EXISTS radio_friendly;",
+            "ALTER TABLE tracks DROP COLUMN IF EXISTS tv_friendly;",
+            "ALTER TABLE tracks DROP COLUMN IF EXISTS video_hour_priority;",
+            "ALTER TABLE tracks DROP COLUMN IF EXISTS radio_hour_priority;",
+            # Add simplified broadcast columns
             "ALTER TABLE tracks ADD COLUMN IF NOT EXISTS has_video BOOLEAN NOT NULL DEFAULT FALSE;",
-            "ALTER TABLE tracks ADD COLUMN IF NOT EXISTS audio_only BOOLEAN NOT NULL DEFAULT FALSE;",
-        ]:
+        ]
+        for ddl in cleanup_ddl:
             try:
                 await conn.execute(ddl)
             except Exception:

@@ -18,11 +18,8 @@ router = APIRouter()
 
 class TrackSubmissionRequest(BaseModel):
     url: HttpUrl
-    # Optional flags from client; if omitted, inferred from metadata
-    is_music: bool | None = None
-    is_speech: bool | None = None
-    is_advert: bool | None = None
-    has_video: bool | None = None
+    content_type: str = "Music"  # Music, Podcast, Advert, News, Long Form
+    has_video: bool | None = None  # Auto-detected if None
 
 
 class TrackResponse(BaseModel):
@@ -31,18 +28,13 @@ class TrackResponse(BaseModel):
     artist: str
     duration: float
     platform: str
-    # Deprecated content_type kept for compatibility
-    content_type: str
+    content_type: str  # Music, Podcast, Advert, News, Long Form
     tags: List[str]
     play_count: int
     submitted_by: int
     submitter_username: str
     in_rotation: bool
-    is_music: bool | None = None
-    is_speech: bool | None = None
-    is_advert: bool | None = None
-    has_video: bool | None = None
-    audio_only: bool | None = None
+    has_video: bool
     
     class Config:
         from_attributes = True
@@ -89,21 +81,18 @@ async def submit_track(
     try:
         # Extract metadata
         metadata = await download_service.extract_metadata(url_str)
-        # Infer flags from metadata and URL/platform heuristics
+        # Auto-detect has_video if not specified
         platform = metadata['platform']
-        title_lower = (metadata.get('title') or '').lower()
-        tags_lower = [str(t).lower() for t in (metadata.get('tags') or [])]
-        is_music = request.is_music if request.is_music is not None else (
-            'soundcloud' in platform or 'music' in tags_lower or 'official audio' in title_lower or 'lyrics' in title_lower
-        )
         has_video = request.has_video if request.has_video is not None else (
             'youtube' in platform
         )
-        is_speech = request.is_speech if request.is_speech is not None else (
-            'podcast' in tags_lower or 'talk' in tags_lower or 'interview' in tags_lower
-        )
-        is_advert = bool(request.is_advert) if request.is_advert is not None else False
-        audio_only = (not has_video)
+        
+        # Validate content_type
+        valid_types = {"Music", "Podcast", "Advert", "News", "Long Form"}
+        content_type = request.content_type if request.content_type in valid_types else "Music"
+        
+        # Auto-enable rotation for Music & Adverts, disable for others by default
+        in_rotation = content_type in {"Music", "Advert"}
         
         # Create track record
         track = Track(
@@ -117,12 +106,9 @@ async def submit_track(
             thumbnail_url=metadata['thumbnail_url'],
             submitted_by=user.id,
             file_path="",  # Will be set after download
-            content_type=("Music" if is_music else ("Podcast" if is_speech else ("Advert" if is_advert else "Video"))),
-            is_music=is_music,
-            is_speech=is_speech,
-            is_advert=is_advert,
+            content_type=content_type,
             has_video=has_video,
-            audio_only=audio_only,
+            in_rotation=in_rotation,
         )
         
         db.add(track)
@@ -148,11 +134,7 @@ async def submit_track(
             submitted_by=track.submitted_by,
             submitter_username=user.username,
             in_rotation=track.in_rotation,
-            is_music=track.is_music,
-            is_speech=track.is_speech,
-            is_advert=track.is_advert,
             has_video=track.has_video,
-            audio_only=track.audio_only,
         )
         
     except ValueError as e:
@@ -208,11 +190,7 @@ async def get_tracks(
             submitted_by=track.submitted_by,
             submitter_username=user.username,
             in_rotation=track.in_rotation,
-            is_music=getattr(track, 'is_music', None),
-            is_speech=getattr(track, 'is_speech', None),
-            is_advert=getattr(track, 'is_advert', None),
-            has_video=getattr(track, 'has_video', None),
-            audio_only=getattr(track, 'audio_only', None),
+            has_video=getattr(track, 'has_video', False),
         ))
     
     return track_responses
@@ -246,7 +224,9 @@ async def get_queue():
             tags=track.tags,
             play_count=track.play_count,
             submitted_by=track.submitted_by,
-            submitter_username="Unknown"  # Would need to join with user
+            submitter_username="Unknown",  # Would need to join with user
+            in_rotation=track.in_rotation,
+            has_video=track.has_video
         ))
     
     return QueueResponse(
@@ -424,3 +404,41 @@ async def update_flags(
         audio_only=getattr(track, 'audio_only', None),
     )
 
+@router.delete("/{track_id}")
+async def delete_track(
+    track_id: int,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user)
+):
+    """Delete a track (admin only)"""
+    
+    # Only allow admin user to delete tracks
+    if current_user.username != 'emergentvibe':
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Only admin can delete tracks"
+        )
+    
+    stmt = select(Track).where(Track.id == track_id)
+    result = await db.execute(stmt)
+    track = result.scalar_one_or_none()
+    
+    if not track:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Track not found"
+        )
+    
+    # Remove file if it exists
+    if track.file_path:
+        try:
+            import os
+            if os.path.exists(track.file_path):
+                os.remove(track.file_path)
+        except Exception:
+            pass  # Best effort cleanup
+    
+    await db.delete(track)
+    await db.commit()
+    
+    return {"message": "Track deleted successfully"}

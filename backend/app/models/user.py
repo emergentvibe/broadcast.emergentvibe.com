@@ -14,6 +14,7 @@ class User(Base):
     # Relationships
     tracks = relationship("Track", back_populates="submitter")
     channels = relationship("Channel", back_populates="subscriber")
+    broadcasts = relationship("Broadcast", back_populates="creator")
     
     def __repr__(self):
         return f"<User(id={self.id}, username='{self.username}')>"

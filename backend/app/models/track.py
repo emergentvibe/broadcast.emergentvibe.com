@@ -13,17 +13,12 @@ class Track(Base):
     file_path = Column(String, nullable=False)
     original_url = Column(String, nullable=False)
     platform = Column(String, nullable=False)  # 'soundcloud' or 'youtube'
-    content_type = Column(String, default="Music")  # Deprecated: use flags below
+    content_type = Column(String, default="Music")  # Music, Podcast, Advert, News, Long Form
     tags = Column(JSON, default=list)  # Store as JSON array
     description = Column(String, default="")
     thumbnail_url = Column(String, default="")
-    in_rotation = Column(Boolean, nullable=False, server_default='true', default=True)
-    # Classification flags
-    is_music = Column(Boolean, nullable=False, server_default='true', default=True)
-    is_speech = Column(Boolean, nullable=False, server_default='false', default=False)
-    is_advert = Column(Boolean, nullable=False, server_default='false', default=False)
-    has_video = Column(Boolean, nullable=False, server_default='false', default=False)
-    audio_only = Column(Boolean, nullable=False, server_default='false', default=False)
+    in_rotation = Column(Boolean, nullable=False, server_default='true', default=True)  # Auto-rotation (Music & Adverts)
+    has_video = Column(Boolean, nullable=False, server_default='false', default=False)  # Has video content
     
     # Fair rotation tracking
     play_count = Column(Integer, default=0)
